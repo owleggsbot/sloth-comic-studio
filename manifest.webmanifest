@@ -1,0 +1,16 @@
+{
+  "name": "Sloth Comic Studio",
+  "short_name": "Sloth Comic",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f1713",
+  "theme_color": "#1b2b24",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
