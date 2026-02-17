@@ -610,15 +610,75 @@ canvas.addEventListener('wheel', (evt) => {
   draw();
 }, { passive:false });
 
+function isTypingTarget(target){
+  const t = target || document.activeElement;
+  if (!t) return false;
+  const tag = (t.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button') return true;
+  if (t.isContentEditable) return true;
+  // If focus is inside a dialog, assume user is interacting with dialog controls.
+  if (t.closest && t.closest('dialog')) return true;
+  return false;
+}
+
 window.addEventListener('keydown', (evt) => {
-  if (evt.key === 'Delete' || evt.key === 'Backspace'){
-    const id = state.selectedStickerId;
-    if (!id) return;
-    state.stickers = state.stickers.filter(s => s.id !== id);
+  // Don't steal keys while typing in inputs/selects or interacting with dialogs.
+  if (isTypingTarget(evt.target)) return;
+
+  const sel = state.stickers.find(s => s.id === state.selectedStickerId);
+
+  // Delete selected sticker
+  if ((evt.key === 'Delete' || evt.key === 'Backspace') && sel){
+    evt.preventDefault();
+    state.stickers = state.stickers.filter(s => s.id !== sel.id);
     state.selectedStickerId = null;
     persistDraft();
     draw();
+    return;
   }
+
+  // Escape clears selection
+  if (evt.key === 'Escape'){
+    if (state.selectedStickerId){
+      evt.preventDefault();
+      state.selectedStickerId = null;
+      draw();
+    }
+    return;
+  }
+
+  if (!sel) return;
+
+  const step = evt.shiftKey ? 22 : 8;
+  const rotStep = evt.shiftKey ? 0.14 : 0.07;
+
+  // Move with arrows
+  if (evt.key === 'ArrowLeft'){ evt.preventDefault(); sel.x -= step; }
+  else if (evt.key === 'ArrowRight'){ evt.preventDefault(); sel.x += step; }
+  else if (evt.key === 'ArrowUp'){ evt.preventDefault(); sel.y -= step; }
+  else if (evt.key === 'ArrowDown'){ evt.preventDefault(); sel.y += step; }
+  // Rotate with [ and ]
+  else if (evt.key === '['){ evt.preventDefault(); sel.r = (sel.r || 0) - rotStep; }
+  else if (evt.key === ']'){ evt.preventDefault(); sel.r = (sel.r || 0) + rotStep; }
+  // Scale with +/-
+  else if (evt.key === '+' || evt.key === '='){
+    evt.preventDefault();
+    sel.s = clamp((sel.s || 1) * 1.06, 0.35, 2.6);
+  }
+  else if (evt.key === '-' || evt.key === '_'){
+    evt.preventDefault();
+    sel.s = clamp((sel.s || 1) * 0.94, 0.35, 2.6);
+  }
+  else {
+    return;
+  }
+
+  // Keep it inside the canvas-ish area (soft clamp)
+  sel.x = clamp(sel.x, 40, canvas.width - 40);
+  sel.y = clamp(sel.y, 40, canvas.height - 40);
+
+  persistDraft();
+  draw();
 });
 
 function clamp(x,a,b){return Math.max(a, Math.min(b,x));}
