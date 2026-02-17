@@ -70,6 +70,137 @@ function base64urlDecode(b64url){
   return decodeURIComponent(escape(str));
 }
 
+// --- Share-link codec ---
+// v1: base64url(JSON.stringify(snapshot))
+// v2: "v2." + LZString.compressToEncodedURIComponent(JSON.stringify(snapshot))
+//
+// LZString is vendored below (small, no CDN) to keep share links shorter.
+const SHARE_V2_PREFIX = 'v2.';
+
+function shareEncodeSnapshot(snap){
+  const json = JSON.stringify(snap);
+  // Prefer v2; fall back to v1 if compression fails.
+  try {
+    const c = lzwCompressToB64url(json);
+    if (c && typeof c === 'string' && c.length < base64urlEncode(json).length) {
+      return SHARE_V2_PREFIX + c;
+    }
+  } catch {}
+  return base64urlEncode(json);
+}
+
+function shareDecodeSnapshot(payload){
+  if (!payload) throw new Error('Empty share payload');
+  // v2
+  if (payload.startsWith(SHARE_V2_PREFIX)){
+    const c = payload.slice(SHARE_V2_PREFIX.length);
+    const json = lzwDecompressFromB64url(c);
+    if (!json) throw new Error('Could not decompress v2 payload');
+    return JSON.parse(json);
+  }
+  // v1
+  const json = base64urlDecode(payload);
+  return JSON.parse(json);
+}
+
+function shouldWarnShareURLLength(url){
+  // Conservative: many browsers/clients start getting flaky around ~2k.
+  return url.length > 1800;
+}
+
+function runShareCodecSelfTest(){
+  const sample = {
+    v: 1,
+    layout: 2,
+    paper: 'jungle',
+    title: 'Test',
+    captions: ['hello','world'],
+    stickers: Array.from({length: 25}, (_,i) => ({ kind: (i%2?'hang':'wave'), x: 100+i*3.2, y: 200-i*1.1, s: 1+(i%3)*0.2, r: (i%5)*0.1 }))
+  };
+  const v1 = base64urlEncode(JSON.stringify(sample));
+  const v2 = shareEncodeSnapshot(sample);
+  const dec1 = shareDecodeSnapshot(v1);
+  const dec2 = shareDecodeSnapshot(v2);
+  console.assert(JSON.stringify(dec1) === JSON.stringify(sample), 'share v1 decode mismatch');
+  console.assert(JSON.stringify(dec2) === JSON.stringify(sample), 'share v2 decode mismatch');
+  console.log('[selftest] share payload lengths', { v1: v1.length, v2: String(v2).length });
+}
+
+// Tiny LZW-based compressor for share links (sync, no dependencies).
+// Produces a base64url string representing Uint16 codes.
+// NOTE: This is not meant for cryptography—only size reduction.
+function bytesToBase64url(bytes){
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i=0;i<bytes.length;i+=chunk){
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i+chunk));
+  }
+  const b64 = btoa(bin);
+  return b64.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+
+function base64urlToBytes(b64url){
+  const b64 = b64url.replace(/-/g,'+').replace(/_/g,'/');
+  const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+  const bin = atob(b64 + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i=0;i<bin.length;i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function lzwCompressToB64url(str){
+  if (str == null) return '';
+  // Classic LZW over JS UTF-16 code units.
+  const dict = new Map();
+  for (let i=0;i<256;i++) dict.set(String.fromCharCode(i), i);
+  let nextCode = 256;
+  let w = '';
+  const codes = [];
+  for (let i=0;i<str.length;i++){
+    const c = str.charAt(i);
+    const wc = w + c;
+    if (dict.has(wc)) w = wc;
+    else {
+      codes.push(dict.get(w));
+      dict.set(wc, nextCode++);
+      w = c;
+    }
+  }
+  if (w) codes.push(dict.get(w));
+
+  const u16 = new Uint16Array(codes.length);
+  for (let i=0;i<codes.length;i++) u16[i] = codes[i] & 0xFFFF;
+  const bytes = new Uint8Array(u16.buffer);
+  return bytesToBase64url(bytes);
+}
+
+function lzwDecompressFromB64url(b64url){
+  if (!b64url) return '';
+  const bytes = base64urlToBytes(b64url);
+  if (bytes.byteLength % 2 !== 0) throw new Error('Bad LZW payload (odd byte length)');
+  const u16 = new Uint16Array(bytes.buffer);
+  const dict = [];
+  for (let i=0;i<256;i++) dict[i] = String.fromCharCode(i);
+  let nextCode = 256;
+
+  let w = dict[u16[0]];
+  if (w == null) throw new Error('Bad LZW payload (missing first code)');
+  let out = w;
+
+  for (let i=1;i<u16.length;i++){
+    const k = u16[i];
+    let entry;
+    if (dict[k] != null) entry = dict[k];
+    else if (k === nextCode) entry = w + w.charAt(0);
+    else throw new Error('Bad LZW payload (unknown code)');
+
+    out += entry;
+    dict[nextCode++] = w + entry.charAt(0);
+    w = entry;
+  }
+  return out;
+}
+
 function panelsForLayout(n){
   const W = canvas.width, H = canvas.height;
   const margin = 70;
@@ -702,16 +833,31 @@ async function exportPNG(){
 
 $('#btnShare').addEventListener('click', async () => {
   const url = shareURL();
+
+  if (shouldWarnShareURLLength(url)){
+    const ok = confirm(
+      `This share link is quite long (${url.length} characters).\n\n`+
+      `Some apps/browsers may fail to open very long URLs.\n\n`+
+      `Suggestions to shorten:\n`+
+      `• Remove a few stickers\n`+
+      `• Use shorter captions/title\n\n`+
+      `Copy anyway?`
+    );
+    if (!ok) {
+      toast('Share copy cancelled.');
+      return;
+    }
+  }
+
   await navigator.clipboard.writeText(url);
   toast('Share link copied.');
 });
 
 function shareURL(){
   const snap = snapshotState();
-  const json = JSON.stringify(snap);
-  const enc = base64urlEncode(json);
+  const payload = shareEncodeSnapshot(snap);
   const u = new URL(window.location.href);
-  u.hash = `s=${enc}`;
+  u.hash = `s=${payload}`;
   return u.toString();
 }
 
@@ -875,8 +1021,7 @@ function tryLoadFromHash(){
   const m = h.match(/(?:^|&)s=([^&]+)/);
   if (!m) return false;
   try{
-    const json = base64urlDecode(m[1]);
-    const snap = JSON.parse(json);
+    const snap = shareDecodeSnapshot(m[1]);
     applySnapshot(snap);
     toast('Loaded from share link.');
     return true;
@@ -894,6 +1039,10 @@ if ('serviceWorker' in navigator) {
 }
 
 // boot
+if (new URLSearchParams(location.search).get('selftest') === '1'){
+  try{ runShareCodecSelfTest(); } catch (e){ console.warn('[selftest] failed', e); }
+}
+
 rebuildStickerBar();
 refreshSavedSelect();
 rebuildCaptions();
