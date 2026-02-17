@@ -22,7 +22,23 @@
     <div class="topActions">
       <button id="btnHelp" class="ghost">How it works</button>
       <button id="btnShare" class="ghost">Copy share link</button>
-      <button id="btnExport" class="primary">Export PNG</button>
+      <div class="exportGroup">
+        <div class="exportSettings" aria-label="Export settings">
+          <label class="exportLabel" for="exportScale">Resolution</label>
+          <select id="exportScale" class="exportCtl">
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+
+          <label class="exportLabel" for="exportBg">Background</label>
+          <select id="exportBg" class="exportCtl">
+            <option value="paper" selected>Paper</option>
+            <option value="transparent">Transparent</option>
+          </select>
+        </div>
+        <button id="btnExport" class="primary">Export PNG</button>
+      </div>
     </div>
   </header>
 

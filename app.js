@@ -106,15 +106,15 @@ function panelsForLayout(n){
   ];
 }
 
-function paperTexture(paperDef){
+function paperTexture(ctx, dims, paperDef){
   // Draw a subtle, deterministic-ish fiber noise using a few strokes.
   if (!paperDef.fiber) return;
   ctx.save();
   ctx.globalAlpha = 0.08;
   ctx.strokeStyle = 'rgba(0,0,0,0.55)';
   for (let i=0;i<120;i++){
-    const x = (i*97) % canvas.width;
-    const y = (i*53) % canvas.height;
+    const x = (i*97) % dims.width;
+    const y = (i*53) % dims.height;
     const len = 20 + (i%8)*8;
     ctx.beginPath();
     ctx.moveTo(x,y);
@@ -124,7 +124,7 @@ function paperTexture(paperDef){
   ctx.restore();
 }
 
-function wrapText(text, maxWidth, font){
+function wrapText(ctx, text, maxWidth, font){
   ctx.save();
   ctx.font = font;
   const words = (text || '').split(/\s+/).filter(Boolean);
@@ -144,31 +144,45 @@ function wrapText(text, maxWidth, font){
 }
 
 function draw(){
+  drawScene(ctx, { width: canvas.width, height: canvas.height }, { transparent: false, showSelection: true });
+}
+
+function drawScene(ctx, dims, opts = {}){
+  const { transparent = false, showSelection = false } = opts;
   const p = PAPERS[state.paper] || PAPERS.jungle;
+  const W = dims.width;
+  const H = dims.height;
 
   // background around paper
-  ctx.clearRect(0,0,canvas.width, canvas.height);
-  ctx.fillStyle = p.bg;
-  ctx.fillRect(0,0,canvas.width, canvas.height);
+  if (!transparent){
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = p.bg;
+    ctx.fillRect(0,0,W,H);
+  } else {
+    ctx.clearRect(0,0,W,H);
+  }
 
   // paper
   const pad = 34;
   const paperX = pad, paperY = pad;
-  const paperW = canvas.width - pad*2;
-  const paperH = canvas.height - pad*2;
-  roundRect(paperX, paperY, paperW, paperH, 26);
-  ctx.fillStyle = p.paper;
-  ctx.fill();
+  const paperW = W - pad*2;
+  const paperH = H - pad*2;
 
-  // tint wash
-  ctx.save();
-  ctx.globalAlpha = 1;
-  roundRect(paperX, paperY, paperW, paperH, 26);
-  ctx.clip();
-  ctx.fillStyle = p.tint;
-  ctx.fillRect(paperX, paperY, paperW, paperH);
-  paperTexture(p);
-  ctx.restore();
+  if (!transparent){
+    roundRect(ctx, paperX, paperY, paperW, paperH, 26);
+    ctx.fillStyle = p.paper;
+    ctx.fill();
+
+    // tint wash
+    ctx.save();
+    ctx.globalAlpha = 1;
+    roundRect(ctx, paperX, paperY, paperW, paperH, 26);
+    ctx.clip();
+    ctx.fillStyle = p.tint;
+    ctx.fillRect(paperX, paperY, paperW, paperH);
+    paperTexture(ctx, dims, p);
+    ctx.restore();
+  }
 
   // title
   ctx.save();
@@ -177,8 +191,8 @@ function draw(){
   const title = (state.title || '').trim();
   if (title){
     const tW = ctx.measureText(title).width;
-    ctx.fillText(title, (canvas.width - tW)/2, 92);
-  } else {
+    ctx.fillText(title, (W - tW)/2, 92);
+  } else if (!transparent) {
     ctx.globalAlpha = 0.35;
     ctx.font = '600 36px ui-sans-serif, system-ui';
     ctx.fillText('Your sloth comic', 70, 92);
@@ -189,19 +203,22 @@ function draw(){
   const panels = panelsForLayout(state.layout);
   for (let i=0;i<panels.length;i++){
     const r = panels[i];
-    ctx.save();
-    // panel frame
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = state.paper === 'night' ? 'rgba(234,244,238,0.55)' : 'rgba(12,19,15,0.55)';
-    roundRect(r.x, r.y, r.w, r.h, 20);
-    ctx.stroke();
 
-    // panel background
-    ctx.globalAlpha = state.paper === 'night' ? 0.35 : 0.18;
-    ctx.fillStyle = '#000';
-    roundRect(r.x+6, r.y+6, r.w-12, r.h-12, 16);
-    ctx.fill();
-    ctx.restore();
+    if (!transparent){
+      ctx.save();
+      // panel frame
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = state.paper === 'night' ? 'rgba(234,244,238,0.55)' : 'rgba(12,19,15,0.55)';
+      roundRect(ctx, r.x, r.y, r.w, r.h, 20);
+      ctx.stroke();
+
+      // panel background
+      ctx.globalAlpha = state.paper === 'night' ? 0.35 : 0.18;
+      ctx.fillStyle = '#000';
+      roundRect(ctx, r.x+6, r.y+6, r.w-12, r.h-12, 16);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // caption
     const cap = (state.captions[i] || '').trim();
@@ -209,14 +226,14 @@ function draw(){
       ctx.save();
       const font = '600 28px ui-sans-serif, system-ui';
       const maxW = r.w - 34;
-      const lines = wrapText(cap, maxW, font).slice(0,3);
+      const lines = wrapText(ctx, cap, maxW, font).slice(0,3);
       ctx.font = font;
       const textColor = state.paper === 'night' ? 'rgba(234,244,238,0.92)' : 'rgba(12,19,15,0.92)';
       // speech bubble
       const bubbleH = 18 + lines.length*34;
       const bx = r.x + 18;
       const by = r.y + 16;
-      roundRect(bx, by, Math.min(maxW+22, r.w-36), bubbleH, 16);
+      roundRect(ctx, bx, by, Math.min(maxW+22, r.w-36), bubbleH, 16);
       ctx.fillStyle = state.paper === 'night' ? 'rgba(16,26,21,0.92)' : 'rgba(247,244,234,0.92)';
       ctx.fill();
       ctx.strokeStyle = state.paper === 'night' ? 'rgba(234,244,238,0.35)' : 'rgba(12,19,15,0.25)';
@@ -232,11 +249,11 @@ function draw(){
 
   // stickers (draw after panels so they sit on top)
   for (const s of state.stickers){
-    drawStickerInstance(s);
+    drawStickerInstance(ctx, s);
   }
 
-  // selection ring
-  if (state.selectedStickerId){
+  // selection ring (not for export)
+  if (showSelection && state.selectedStickerId){
     const s = state.stickers.find(x => x.id === state.selectedStickerId);
     if (s){
       ctx.save();
@@ -244,14 +261,14 @@ function draw(){
       ctx.strokeStyle = 'rgba(110,231,183,0.75)';
       ctx.lineWidth = 4;
       ctx.setLineDash([8,8]);
-      roundRect(box.x, box.y, box.w, box.h, 16);
+      roundRect(ctx, box.x, box.y, box.w, box.h, 16);
       ctx.stroke();
       ctx.restore();
     }
   }
 }
 
-function roundRect(x,y,w,h,r){
+function roundRect(ctx, x,y,w,h,r){
   const rr = Math.min(r, w/2, h/2);
   ctx.beginPath();
   ctx.moveTo(x+rr, y);
@@ -262,7 +279,7 @@ function roundRect(x,y,w,h,r){
   ctx.closePath();
 }
 
-function drawStickerInstance(s){
+function drawStickerInstance(ctx, s){
   const def = STICKERS.find(d => d.kind === s.kind) || STICKERS[0];
   ctx.save();
   ctx.translate(s.x, s.y);
@@ -684,16 +701,41 @@ window.addEventListener('keydown', (evt) => {
 function clamp(x,a,b){return Math.max(a, Math.min(b,x));}
 
 // Export / Share
+const exportScaleSel = $('#exportScale');
+const exportBgSel = $('#exportBg');
+
 $('#btnExport').addEventListener('click', exportPNG);
 async function exportPNG(){
-  // Ensure fresh render
+  // Ensure fresh on-screen render, but keep preview resolution unchanged.
   state.selectedStickerId = null;
   draw();
-  const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+
+  const scale = clamp(Number(exportScaleSel?.value || 1), 1, 4);
+  const transparent = String(exportBgSel?.value || 'paper') === 'transparent';
+
+  const baseW = canvas.width;
+  const baseH = canvas.height;
+
+  // Render to an offscreen canvas at chosen scale.
+  const out = document.createElement('canvas');
+  out.width = Math.round(baseW * scale);
+  out.height = Math.round(baseH * scale);
+  const outCtx = out.getContext('2d');
+
+  // Clear in device pixels, then draw in logical pixels with a scale transform.
+  outCtx.setTransform(1,0,0,1,0,0);
+  outCtx.clearRect(0,0,out.width,out.height);
+  outCtx.setTransform(scale,0,0,scale,0,0);
+
+  drawScene(outCtx, { width: baseW, height: baseH }, { transparent, showSelection: false });
+
+  const blob = await new Promise(res => out.toBlob(res, 'image/png'));
   const a = document.createElement('a');
   const stamp = new Date().toISOString().slice(0,10);
+  const bgTag = transparent ? '-transparent' : '';
+  const resTag = scale === 1 ? '' : `-${scale}x`;
   a.href = URL.createObjectURL(blob);
-  a.download = `sloth-comic-${stamp}.png`;
+  a.download = `sloth-comic-${stamp}${resTag}${bgTag}.png`;
   document.body.appendChild(a);
   a.click();
   a.remove();
