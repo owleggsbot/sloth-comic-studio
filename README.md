@@ -10,6 +10,7 @@ Make a cozy, sloth-forward comic strip in minutes — fully offline, static, and
 - Captions per panel
 - Sloth stickers you can place, rotate, and scale
 - Export PNG
+- Export/Import JSON (offline backup + transfer between devices)
 - Share link (URL hash encodes state)
 - Local save/load (localStorage)
 - Offline-first PWA
