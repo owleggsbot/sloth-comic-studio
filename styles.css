@@ -87,6 +87,11 @@ button.danger{color:#ffd2d9; border-color: rgba(251,113,133,0.35)}
 .stickerChip{display:flex; align-items:center; gap:8px; padding:7px 9px; border-radius:999px; border:1px solid var(--line); background:rgba(0,0,0,0.18)}
 .stickerChip svg{width:18px; height:18px}
 
+.layerRow{align-items:flex-start}
+.layerBtns{display:flex; gap:8px; flex-wrap:wrap; flex:1}
+button.mini{padding:6px 9px; border-radius:999px; font-size:12px}
+button:disabled{opacity:0.4; cursor:not-allowed}
+
 .srOnly{position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden}
 
 kbd{font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size:11px; padding:2px 6px; border-radius:8px; border:1px solid var(--line); background:rgba(0,0,0,0.25)}
