@@ -87,6 +87,19 @@ button.danger{color:#ffd2d9; border-color: rgba(251,113,133,0.35)}
 .stickerChip{display:flex; align-items:center; gap:8px; padding:7px 9px; border-radius:999px; border:1px solid var(--line); background:rgba(0,0,0,0.18)}
 .stickerChip svg{width:18px; height:18px}
 
+.stickerList{list-style:none; padding:0; margin:10px 0 0 0; display:flex; flex-direction:column; gap:8px}
+.stickerRow{display:grid; grid-template-columns: minmax(140px, 1fr) minmax(140px, 1fr) auto; gap:8px; align-items:center; padding:8px; border:1px solid var(--line); border-radius:14px; background: rgba(0,0,0,0.14)}
+.stickerRow.selected{border-color: rgba(110,231,183,0.55); box-shadow: 0 0 0 2px rgba(110,231,183,0.12) inset}
+.stickerMeta{display:flex; align-items:center; gap:8px; min-width:0}
+.stickerMeta svg{width:18px; height:18px; flex:none}
+.stickerKindName{font-size:12px; color:rgba(234,244,238,0.92); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.stickerLabelInput{min-width:0; padding:8px 10px; border-radius:12px}
+
+@media (max-width: 560px){
+  .stickerRow{grid-template-columns: 1fr; align-items:stretch}
+  .stickerRow .row{justify-content:flex-start}
+}
+
 .srOnly{position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden}
 
 kbd{font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size:11px; padding:2px 6px; border-radius:8px; border:1px solid var(--line); background:rgba(0,0,0,0.25)}

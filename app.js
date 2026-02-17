@@ -22,7 +22,7 @@ const state = {
   paper: 'jungle',
   title: '',
   captions: ['',''],
-  stickers: [], // {id, kind, x,y, s, r}
+  stickers: [], // {id, kind, x,y, s, r, label?}
   selectedStickerId: null
 };
 
@@ -472,6 +472,9 @@ const paperSel = $('#paper');
 const titleInp = $('#title');
 const captionsDiv = $('#captions');
 const stickerBar = $('#stickerBar');
+const stickersOnCanvasList = $('#stickersOnCanvasList');
+const stickersOnCanvasEmpty = $('#stickersOnCanvasEmpty');
+const stickerSelectionLive = $('#stickerSelectionLive');
 const helpDlg = $('#help');
 
 function rebuildCaptions(){
@@ -502,6 +505,115 @@ function rebuildStickerBar(){
   }
 }
 
+function stickerDef(kind){
+  return STICKERS.find(d => d.kind === kind) || STICKERS[0];
+}
+
+function stickerDisplayName(s){
+  const label = (s.label || '').trim();
+  if (label) return label;
+  return stickerDef(s.kind).name;
+}
+
+function announceSelection(msg){
+  if (!stickerSelectionLive) return;
+  // Clear then set so screen readers re-announce even if same text.
+  stickerSelectionLive.textContent = '';
+  // Next tick helps some AT.
+  setTimeout(() => { stickerSelectionLive.textContent = msg; }, 0);
+}
+
+function scrollCanvasIntoViewIfMobile(){
+  // Only do this on narrower screens where the canvas is often above the fold.
+  if (!window.matchMedia || !window.matchMedia('(max-width: 980px)').matches) return;
+  const wrap = document.querySelector('.canvasWrap') || canvas;
+  try{ wrap.scrollIntoView({ behavior:'smooth', block:'center' }); } catch {}
+}
+
+function bringStickerToFront(id){
+  const s = state.stickers.find(x => x.id === id);
+  if (!s) return;
+  state.stickers = state.stickers.filter(x => x.id !== id);
+  state.stickers.push(s);
+}
+
+function setSelectedSticker(id, opts = {}){
+  const { announce=true, scroll=false } = opts;
+  if (id === state.selectedStickerId) return;
+  state.selectedStickerId = id;
+
+  if (announce){
+    if (!id) announceSelection('Sticker selection cleared.');
+    else {
+      const s = state.stickers.find(x => x.id === id);
+      announceSelection(`Selected sticker: ${s ? stickerDisplayName(s) : 'sticker'}.`);
+    }
+  }
+  if (scroll) scrollCanvasIntoViewIfMobile();
+}
+
+function rebuildStickersOnCanvasPanel(){
+  if (!stickersOnCanvasList || !stickersOnCanvasEmpty) return;
+
+  const stickers = state.stickers.slice();
+  stickersOnCanvasEmpty.style.display = stickers.length ? 'none' : 'block';
+
+  stickersOnCanvasList.innerHTML = '';
+  for (const s of stickers){
+    const def = stickerDef(s.kind);
+
+    const meta = el('div', { class:'stickerMeta' }, [
+      svgThumb(s.kind),
+      el('div', { class:'stickerKindName', title:def.name }, [document.createTextNode(def.name)])
+    ]);
+
+    const labelInput = el('input', {
+      class:'stickerLabelInput',
+      type:'text',
+      value: s.label || '',
+      placeholder:'Label (optional)',
+      'aria-label': `Label for ${def.name}`
+    });
+    labelInput.addEventListener('input', () => {
+      s.label = labelInput.value;
+      persistDraft();
+    });
+
+    const selectBtn = el('button', {
+      type:'button',
+      class: 'secondary',
+      'aria-pressed': String(s.id === state.selectedStickerId)
+    }, [document.createTextNode(s.id === state.selectedStickerId ? 'Selected' : 'Select')]);
+
+    selectBtn.addEventListener('click', () => {
+      bringStickerToFront(s.id);
+      setSelectedSticker(s.id, { announce:true, scroll:true });
+      persistDraft();
+      draw();
+      rebuildStickersOnCanvasPanel();
+    });
+
+    const delBtn = el('button', { type:'button', class:'ghost danger' }, [document.createTextNode('Delete')]);
+    delBtn.addEventListener('click', () => {
+      state.stickers = state.stickers.filter(x => x.id !== s.id);
+      if (state.selectedStickerId === s.id) setSelectedSticker(null, { announce:true, scroll:false });
+      persistDraft();
+      draw();
+      rebuildStickersOnCanvasPanel();
+    });
+
+    const row = el('li', {}, [
+      el('div', { class: 'stickerRow' + (s.id === state.selectedStickerId ? ' selected' : '') }, [
+        meta,
+        labelInput,
+        el('div', { class:'row', style:'margin:0; justify-content:flex-end; gap:8px' }, [selectBtn, delBtn])
+      ])
+    ]);
+
+    stickersOnCanvasList.append(row);
+  }
+}
+
 function svgThumb(kind){
   const ns='http://www.w3.org/2000/svg';
   const svg=document.createElementNS(ns,'svg');
@@ -516,19 +628,21 @@ function svgThumb(kind){
 }
 
 function addSticker(kind){
-  const s = { id: uid(), kind, x: canvas.width/2, y: canvas.height/2 + 40, s: 1, r: 0 };
+  const s = { id: uid(), kind, x: canvas.width/2, y: canvas.height/2 + 40, s: 1, r: 0, label:'' };
   state.stickers.push(s);
-  state.selectedStickerId = s.id;
+  setSelectedSticker(s.id, { announce:true, scroll:false });
   persistDraft();
   draw();
+  rebuildStickersOnCanvasPanel();
 }
 
 $('#btnAddSticker').addEventListener('click', () => addSticker('hang'));
 $('#btnClearStickers').addEventListener('click', () => {
   state.stickers = [];
-  state.selectedStickerId = null;
+  setSelectedSticker(null, { announce:true, scroll:false });
   persistDraft();
   draw();
+  rebuildStickersOnCanvasPanel();
 });
 
 layoutSel.addEventListener('change', () => {
@@ -568,17 +682,17 @@ canvas.addEventListener('pointerdown', (evt) => {
   const {x,y} = canvasToLocal(evt);
   const hit = hitSticker(x,y);
   if (hit){
-    state.selectedStickerId = hit.id;
+    bringStickerToFront(hit.id);
+    setSelectedSticker(hit.id, { announce:true, scroll:false });
     dragging = hit;
     dragDX = x - hit.x;
     dragDY = y - hit.y;
-    // bring to front
-    state.stickers = state.stickers.filter(s => s.id !== hit.id);
-    state.stickers.push(hit);
     draw();
+    rebuildStickersOnCanvasPanel();
   } else {
-    state.selectedStickerId = null;
+    setSelectedSticker(null, { announce:true, scroll:false });
     draw();
+    rebuildStickersOnCanvasPanel();
   }
 });
 canvas.addEventListener('pointermove', (evt) => {
@@ -631,9 +745,10 @@ window.addEventListener('keydown', (evt) => {
   if ((evt.key === 'Delete' || evt.key === 'Backspace') && sel){
     evt.preventDefault();
     state.stickers = state.stickers.filter(s => s.id !== sel.id);
-    state.selectedStickerId = null;
+    setSelectedSticker(null, { announce:true, scroll:false });
     persistDraft();
     draw();
+    rebuildStickersOnCanvasPanel();
     return;
   }
 
@@ -641,8 +756,9 @@ window.addEventListener('keydown', (evt) => {
   if (evt.key === 'Escape'){
     if (state.selectedStickerId){
       evt.preventDefault();
-      state.selectedStickerId = null;
+      setSelectedSticker(null, { announce:true, scroll:false });
       draw();
+      rebuildStickersOnCanvasPanel();
     }
     return;
   }
@@ -722,7 +838,14 @@ function snapshotState(){
     paper: state.paper,
     title: state.title,
     captions: state.captions,
-    stickers: state.stickers.map(s => ({ kind:s.kind, x:round(s.x), y:round(s.y), s:round(s.s||1,3), r:round(s.r||0,3) }))
+    stickers: state.stickers.map(s => ({
+      kind: s.kind,
+      x: round(s.x),
+      y: round(s.y),
+      s: round(s.s||1,3),
+      r: round(s.r||0,3),
+      label: (s.label || '').trim() || undefined
+    }))
   };
 }
 function round(n, p=0){
@@ -744,9 +867,10 @@ function applySnapshot(snap){
     x: Number(x.x || canvas.width/2),
     y: Number(x.y || canvas.height/2),
     s: Number(x.s || 1),
-    r: Number(x.r || 0)
+    r: Number(x.r || 0),
+    label: typeof x.label === 'string' ? x.label : ''
   })) : [];
-  state.selectedStickerId = null;
+  setSelectedSticker(null, { announce:false, scroll:false });
 
   // update UI
   layoutSel.value = String(state.layout);
@@ -754,6 +878,7 @@ function applySnapshot(snap){
   titleInp.value = state.title;
   rebuildCaptions();
   draw();
+  rebuildStickersOnCanvasPanel();
 }
 
 // Saves
@@ -897,6 +1022,7 @@ if ('serviceWorker' in navigator) {
 rebuildStickerBar();
 refreshSavedSelect();
 rebuildCaptions();
+rebuildStickersOnCanvasPanel();
 
 const loadedFromHash = tryLoadFromHash();
 if (!loadedFromHash) loadDraft();
