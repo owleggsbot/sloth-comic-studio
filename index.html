@@ -22,6 +22,8 @@
     <div class="topActions">
       <button id="btnHelp" class="ghost">How it works</button>
       <button id="btnShare" class="ghost">Copy share link</button>
+      <button id="btnExportJson" class="ghost">Export JSON</button>
+      <button id="btnImportJson" class="ghost">Import JSON</button>
       <button id="btnExport" class="primary">Export PNG</button>
     </div>
   </header>
@@ -111,15 +113,16 @@
       <ol>
         <li>Pick a layout and write captions.</li>
         <li>Add sloth stickers and drag them around (or use your keyboard: arrows move, <kbd>[</kbd>/<kbd>]</kbd> rotate, <kbd>+</kbd>/<kbd>-</kbd> scale, <kbd>Delete</kbd> removes).</li>
-        <li>Export a PNG, or copy a share link (your strip is encoded in the URL — nothing is stored on a server).</li>
+        <li>Export a PNG, copy a share link (your strip is encoded in the URL — nothing is stored on a server), or use Export/Import JSON to back up and transfer strips between devices.</li>
       </ol>
-      <p class="micro">Share links can get long if you add many stickers.</p>
+      <p class="micro">Share links can get long if you add many stickers. JSON export/import is a reliable offline backup.</p>
       <div class="row" style="justify-content:flex-end">
         <button class="primary">Got it</button>
       </div>
     </form>
   </dialog>
 
+  <input id="fileImportJson" type="file" accept="application/json,.json" style="display:none" />
   <script src="./app.js" type="module"></script>
 </body>
 </html>

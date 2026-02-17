@@ -683,6 +683,87 @@ window.addEventListener('keydown', (evt) => {
 
 function clamp(x,a,b){return Math.max(a, Math.min(b,x));}
 
+// Import / Export JSON (offline backup + transfer)
+$('#btnExportJson')?.addEventListener('click', exportJSON);
+$('#btnImportJson')?.addEventListener('click', () => $('#fileImportJson')?.click());
+$('#fileImportJson')?.addEventListener('change', async (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+
+  try{
+    const text = await f.text();
+    const raw = JSON.parse(text);
+    const snap = normalizeSnapshot(raw);
+    applySnapshot(snap);
+    persistDraft();
+    toast('Imported from JSON.');
+  } catch (err){
+    toast(`Import failed: ${humanErr(err)}`);
+  }
+});
+
+async function exportJSON(){
+  try{
+    const snap = snapshotState();
+    const json = JSON.stringify(snap, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const a = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0,10);
+    a.href = URL.createObjectURL(blob);
+    a.download = `sloth-comic-strip-${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch (err){
+    toast(`Export failed: ${humanErr(err)}`);
+  }
+}
+
+function humanErr(err){
+  if (!err) return 'Unknown error';
+  if (typeof err === 'string') return err;
+  if (err instanceof Error) return err.message || 'Error';
+  try { return JSON.stringify(err); } catch { return String(err); }
+}
+
+function normalizeSnapshot(raw){
+  // Validation rules:
+  // - clamp layout 1–4
+  // - captions array length matches layout
+  // - numeric ranges clamped
+  // - allow unknown fields (forward compat): ignored
+  if (!raw || typeof raw !== 'object') throw new Error('File does not contain a JSON object.');
+
+  const layout = clamp(Number(raw.layout ?? 2), 1, 4);
+  const paper = String(raw.paper ?? 'jungle');
+  const title = String(raw.title ?? '');
+
+  let captions = Array.isArray(raw.captions) ? raw.captions.map(x => String(x ?? '')) : [];
+  captions = captions.slice(0, layout);
+  while (captions.length < layout) captions.push('');
+
+  const maxStickers = 250;
+  const stickersRaw = Array.isArray(raw.stickers) ? raw.stickers.slice(0, maxStickers) : [];
+  const stickers = stickersRaw.map((x) => {
+    const kind = String(x?.kind ?? 'hang');
+    const xx = Number(x?.x ?? canvas.width/2);
+    const yy = Number(x?.y ?? canvas.height/2);
+    const ss = Number(x?.s ?? 1);
+    const rr = Number(x?.r ?? 0);
+    return {
+      kind,
+      x: clamp(isFinite(xx) ? xx : canvas.width/2, 0, canvas.width),
+      y: clamp(isFinite(yy) ? yy : canvas.height/2, 0, canvas.height),
+      s: clamp(isFinite(ss) ? ss : 1, 0.35, 2.6),
+      r: clamp(isFinite(rr) ? rr : 0, -Math.PI*2, Math.PI*2)
+    };
+  });
+
+  return { v: Number(raw.v ?? 1) || 1, layout, paper, title, captions, stickers };
+}
+
 // Export / Share
 $('#btnExport').addEventListener('click', exportPNG);
 async function exportPNG(){
@@ -732,20 +813,25 @@ function round(n, p=0){
 
 function applySnapshot(snap){
   if (!snap || typeof snap !== 'object') return;
-  state.layout = clamp(Number(snap.layout||2), 1, 4);
-  state.paper = String(snap.paper || 'jungle');
-  state.title = String(snap.title || '');
-  state.captions = Array.isArray(snap.captions) ? snap.captions.map(x => String(x||'')) : ['',''];
-  state.captions = state.captions.slice(0, state.layout);
-  while (state.captions.length < state.layout) state.captions.push('');
-  state.stickers = Array.isArray(snap.stickers) ? snap.stickers.map((x) => ({
+
+  // Accept snapshots from multiple sources (share hash, localStorage, JSON import)
+  // and normalize/clamp them so the app remains resilient.
+  let n;
+  try { n = normalizeSnapshot(snap); }
+  catch { return; }
+
+  state.layout = n.layout;
+  state.paper = n.paper;
+  state.title = n.title;
+  state.captions = n.captions;
+  state.stickers = n.stickers.map((x) => ({
     id: uid(),
-    kind: String(x.kind || 'hang'),
-    x: Number(x.x || canvas.width/2),
-    y: Number(x.y || canvas.height/2),
-    s: Number(x.s || 1),
-    r: Number(x.r || 0)
-  })) : [];
+    kind: x.kind,
+    x: x.x,
+    y: x.y,
+    s: x.s,
+    r: x.r
+  }));
   state.selectedStickerId = null;
 
   // update UI
