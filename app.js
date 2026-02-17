@@ -474,6 +474,12 @@ const captionsDiv = $('#captions');
 const stickerBar = $('#stickerBar');
 const helpDlg = $('#help');
 
+// Sticker layer controls
+const btnStickerBackward = $('#btnStickerBackward');
+const btnStickerForward = $('#btnStickerForward');
+const btnStickerToBack = $('#btnStickerToBack');
+const btnStickerToFront = $('#btnStickerToFront');
+
 function rebuildCaptions(){
   captionsDiv.innerHTML = '';
   state.captions = state.captions.slice(0, state.layout);
@@ -520,14 +526,65 @@ function addSticker(kind){
   state.stickers.push(s);
   state.selectedStickerId = s.id;
   persistDraft();
+  refreshStickerLayerControls();
   draw();
 }
+
+function selectedStickerIndex(){
+  if (!state.selectedStickerId) return -1;
+  return state.stickers.findIndex(s => s.id === state.selectedStickerId);
+}
+
+function refreshStickerLayerControls(){
+  const idx = selectedStickerIndex();
+  const has = idx >= 0;
+  const len = state.stickers.length;
+
+  btnStickerBackward.disabled = !has || idx <= 0;
+  btnStickerForward.disabled = !has || idx >= len - 1;
+  btnStickerToBack.disabled = !has || idx <= 0;
+  btnStickerToFront.disabled = !has || idx >= len - 1;
+}
+
+function moveSelectedStickerBy(delta){
+  const idx = selectedStickerIndex();
+  if (idx < 0) return false;
+  const to = clamp(idx + delta, 0, state.stickers.length - 1);
+  if (to === idx) return false;
+  const [s] = state.stickers.splice(idx, 1);
+  state.stickers.splice(to, 0, s);
+  persistDraft();
+  refreshStickerLayerControls();
+  draw();
+  return true;
+}
+
+function moveSelectedStickerTo(where){
+  const idx = selectedStickerIndex();
+  if (idx < 0) return false;
+  const to = (where === 'front') ? (state.stickers.length - 1)
+           : (where === 'back') ? 0
+           : idx;
+  if (to === idx) return false;
+  const [s] = state.stickers.splice(idx, 1);
+  state.stickers.splice(to, 0, s);
+  persistDraft();
+  refreshStickerLayerControls();
+  draw();
+  return true;
+}
+
+btnStickerBackward.addEventListener('click', () => moveSelectedStickerBy(-1));
+btnStickerForward.addEventListener('click', () => moveSelectedStickerBy(+1));
+btnStickerToBack.addEventListener('click', () => moveSelectedStickerTo('back'));
+btnStickerToFront.addEventListener('click', () => moveSelectedStickerTo('front'));
 
 $('#btnAddSticker').addEventListener('click', () => addSticker('hang'));
 $('#btnClearStickers').addEventListener('click', () => {
   state.stickers = [];
   state.selectedStickerId = null;
   persistDraft();
+  refreshStickerLayerControls();
   draw();
 });
 
@@ -572,12 +629,12 @@ canvas.addEventListener('pointerdown', (evt) => {
     dragging = hit;
     dragDX = x - hit.x;
     dragDY = y - hit.y;
-    // bring to front
-    state.stickers = state.stickers.filter(s => s.id !== hit.id);
-    state.stickers.push(hit);
+    // Keep current draw order. Use explicit layer controls / shortcuts to reorder.
+    refreshStickerLayerControls();
     draw();
   } else {
     state.selectedStickerId = null;
+    refreshStickerLayerControls();
     draw();
   }
 });
@@ -633,6 +690,7 @@ window.addEventListener('keydown', (evt) => {
     state.stickers = state.stickers.filter(s => s.id !== sel.id);
     state.selectedStickerId = null;
     persistDraft();
+    refreshStickerLayerControls();
     draw();
     return;
   }
@@ -642,6 +700,7 @@ window.addEventListener('keydown', (evt) => {
     if (state.selectedStickerId){
       evt.preventDefault();
       state.selectedStickerId = null;
+      refreshStickerLayerControls();
       draw();
     }
     return;
@@ -657,6 +716,18 @@ window.addEventListener('keydown', (evt) => {
   else if (evt.key === 'ArrowRight'){ evt.preventDefault(); sel.x += step; }
   else if (evt.key === 'ArrowUp'){ evt.preventDefault(); sel.y -= step; }
   else if (evt.key === 'ArrowDown'){ evt.preventDefault(); sel.y += step; }
+  // Layer shortcuts: Ctrl/Cmd+[ or ] to send backward/bring forward.
+  // Add Shift to move to back/front.
+  else if ((evt.key === '[' || evt.key === ']') && (evt.ctrlKey || evt.metaKey)){
+    evt.preventDefault();
+    const dir = (evt.key === ']') ? +1 : -1;
+    if (evt.shiftKey){
+      moveSelectedStickerTo(dir > 0 ? 'front' : 'back');
+    } else {
+      moveSelectedStickerBy(dir);
+    }
+    return;
+  }
   // Rotate with [ and ]
   else if (evt.key === '['){ evt.preventDefault(); sel.r = (sel.r || 0) - rotStep; }
   else if (evt.key === ']'){ evt.preventDefault(); sel.r = (sel.r || 0) + rotStep; }
@@ -688,6 +759,7 @@ $('#btnExport').addEventListener('click', exportPNG);
 async function exportPNG(){
   // Ensure fresh render
   state.selectedStickerId = null;
+  refreshStickerLayerControls();
   draw();
   const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
   const a = document.createElement('a');
@@ -753,6 +825,7 @@ function applySnapshot(snap){
   paperSel.value = state.paper;
   titleInp.value = state.title;
   rebuildCaptions();
+  refreshStickerLayerControls();
   draw();
 }
 
@@ -905,5 +978,6 @@ layoutSel.value = String(state.layout);
 paperSel.value = state.paper;
 titleInp.value = state.title;
 rebuildCaptions();
+refreshStickerLayerControls();
 draw();
 persistDraft();
